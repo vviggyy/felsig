@@ -31,6 +31,12 @@ path = "Todo3.md"
 entry = "- [ ] {text}"  # an Obsidian checkbox task
 label = "todo"
 
+[targets.tweet]
+path = "tweet.md"
+entry = "[[{date}]] {text}\n\n{embed}\n"  # {embed} = ![](tweet link), which Obsidian shows as the tweet
+label = "tweets"
+tweet = true  # message must contain a tweet link; anything else you type is kept as a note
+
 [voice]
 model = "~/.felsig/models/ggml-large-v3-turbo-q5_0.bin"
 language = "en"  # "auto" detects the language but costs an extra ~3s per note

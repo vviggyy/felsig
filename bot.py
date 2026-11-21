@@ -5,7 +5,8 @@ Long-polls Telegram and appends every message from you to a note in your vault:
   /idea, !idea               -> ideas inbox
   /learn, !learn             -> things to learn
   /todo, !todo               -> todo list, as a checkbox task
-  voice notes                -> transcribed locally with whisper.cpp, then routed the same way
+  /tweet, !tweet <link>      -> tweet.md, embedded so Obsidian shows the tweet itself
+  voice notes               -> transcribed locally with whisper.cpp, then routed the same way
                                 (start the recording with "idea", "learn" or "todo" to route it)
 Targets live in config.toml (see config.example.toml).
 """
@@ -48,11 +49,21 @@ ALLOWED = {int(x) for x in os.getenv("ALLOWED_USER_ID", "").replace(",", " ").sp
 
 PREFIX = re.compile(r"[/!](\w+)(?:@\w+)?(?:\s+|$)(.*)", re.DOTALL)  # "/idea text", "!idea text", "/idea@bot text"
 # "Idea, text" at the start of a transcript. Spaces/hyphens inside the keyword are optional,
-# because whisper writes a spoken "todo" as "To do," or "To-do:".
+# because whisper writes a spoken "todo" as "To do," or "To-do:". Tweet targets are left out:
+# a voice note can't carry the link they need.
 SPOKEN = re.compile(
-    r"\W*(" + "|".join(r"[\s-]?".join(map(re.escape, a)) for a in sorted(ALIASES, key=len, reverse=True))
-    + r")[\s,.:;!?-]+(.+)",
+    r"\W*(" + "|".join(
+        r"[\s-]?".join(map(re.escape, a))
+        for a in sorted(ALIASES, key=len, reverse=True) if not TARGETS[ALIASES[a]].get("tweet")
+    ) + r")[\s,.:;!?-]+(.+)",
     re.DOTALL | re.IGNORECASE,
+)
+# A tweet link as X's "Copy link" gives it (https://x.com/user/status/123?s=46&t=...), or the
+# twitter.com / mobile / fxtwitter-style variants. The query string and any /photo/1 tail are dropped.
+TWEET_URL = re.compile(
+    r"https?://(?:www\.|mobile\.)?(?:twitter|x|fxtwitter|vxtwitter|fixupx|fixvx)\.com"
+    r"/(?:i/web/|(\w+)/)status(?:es)?/(\d+)\S*",
+    re.IGNORECASE,
 )
 NON_SPEECH = re.compile(r"\[[A-Z_ ]+\]")  # whisper.cpp markers like [BLANK_AUDIO]
 
@@ -62,12 +73,21 @@ NON_SPEECH = re.compile(r"\[[A-Z_ ]+\]")  # whisper.cpp markers like [BLANK_AUDI
 def render(key: str, text: str, when) -> tuple[Path, str]:
     """Build the note path and the line(s) to append for a message sent at `when`."""
     target = TARGETS[key]
-    first, *rest = [line.rstrip() for line in text.strip().splitlines()]
+    fields = {}
+    if target.get("tweet"):
+        # ![](link) is Obsidian's tweet embed. twitter.com is the form its docs use, so normalize x.com to it.
+        links = dict.fromkeys(f"https://twitter.com/{m[1] or 'i'}/status/{m[2]}" for m in TWEET_URL.finditer(text))
+        if not links:
+            raise ValueError(f"No tweet link in that. In X: Share → Copy link, then /{key} <link>.")
+        fields["embed"] = "\n\n".join(f"![]({link})" for link in links)
+        text = re.sub(r"[ \t]{2,}", " ", TWEET_URL.sub("", text))  # whatever else you typed stays as a note
+    first, *rest = [line.rstrip() for line in text.strip().splitlines()] or [""]
     body = "\n".join([first] + [f"  {line}" if line else "" for line in rest])  # keep multi-line text in one bullet
     entry = target.get("entry", "- {text}").format(
-        date=when.strftime("%Y-%m-%d"), time=when.strftime("%H:%M"), text=body
+        date=when.strftime("%Y-%m-%d"), time=when.strftime("%H:%M"), text=body, **fields
     )
-    return VAULT / when.strftime(target["path"]), entry
+    # an empty {text} would leave a trailing space
+    return VAULT / when.strftime(target["path"]), "\n".join(line.rstrip() for line in entry.split("\n"))
 
 
 def append(path: Path, entry: str):
@@ -107,7 +127,10 @@ def flush_pending():
 
 async def store(msg: Message, key: str, text: str) -> str:
     """Save text to target `key`, dated by when the message was sent. Returns a reply for the chat."""
-    path, entry = render(key, text, msg.date.astimezone())
+    try:
+        path, entry = render(key, text, msg.date.astimezone())
+    except ValueError as e:
+        return f"⚠️ {e}\nNothing was saved."
     flush_pending()  # older queued entries first, so notes stay in order
     try:
         append(path, entry)
@@ -179,7 +202,7 @@ def help_text() -> str:
     for name, t in TARGETS.items():
         cmds = ", ".join(f"/{a} !{a}" for a in [name, *t.get("aliases", [])])
         lines.append(f"{cmds} → {t['path']}" + ("  (default)" if name == DEFAULT else ""))
-    spoken = " / ".join(f'"{name}"' for name in TARGETS if name != DEFAULT)
+    spoken = " / ".join(f'"{name}"' for name, t in TARGETS.items() if name != DEFAULT and not t.get("tweet"))
     lines += ["", f"Plain text goes to the default. Start a voice note with {spoken} to route it."]
     return "\n".join(lines)
 
