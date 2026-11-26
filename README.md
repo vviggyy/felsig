@@ -16,11 +16,21 @@ in German: rocky
 
 Entries are dated by when you *sent* them (`- 14:32 text` in the daily note, `- [[2026-10-14]] text` elsewhere, linking back to the day). The bot replies ✓ with where it went.
 
-`OP3R/daily/toc.md` links every dated note in the daily folder (`2026-11-26`, or a month note like `2023-11`), oldest first, so it's the hub that ties the daily notes together in the graph view. The bot rebuilds it from the folder after each daily-note save and every 10 min. Notes you create in Obsidian get linked too, and deleted ones drop out. It's regenerated, so hand edits get overwritten.
-
 For `/tweet`, paste the link from X's Share → Copy link. It's saved as `![](https://twitter.com/user/status/123)`, which Obsidian renders as the tweet itself (reading view and live preview, needs internet). Anything else in the message is kept as a note above it; several links in one message each get embedded.
 
 Voice notes are transcribed locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (large-v3-turbo, quantized, on the Mac's GPU): free, offline, ~4s per note (the very first one took ~30s while macOS cached the model). The reply includes the transcript so you can catch mishearings. Routing keys off the first word, so pause after it ("Idea. ..."), and a daily note that happens to start with "Ideas are..." or "To do this..." will go to that target instead.
+
+### the toc
+
+`OP3R/daily/toc.md` links every dated note in the daily folder, oldest first. That makes it the hub that ties the daily notes together in Obsidian's graph view. The bot rebuilds it from the folder rather than editing it:
+
+- **When:** a second after the bot starts, right after each daily-note save, and every 10 min. The 10-min check is what picks up notes you create in Obsidian. While the Mac sleeps nothing runs; it catches up on wake.
+- **What:** only notes named like a date, `2026-11-26.md` or a month note like `2023-11.md`. Other notes in the folder stay on disk but aren't linked, and neither is the toc itself.
+- **How:** list the folder's filenames, keep the dated ones, sort them (date names sort oldest first), one `[[name]]` per line. If that matches the current toc, nothing is written, so most runs leave the file alone. Otherwise it writes a temp file and swaps it in, so Obsidian never reads half a toc. It only reads filenames, never what's in the notes, and it all happens on the Mac; nothing goes through Telegram.
+
+Because it's rebuilt every time, it fixes itself: missing days get filled in, deleted notes drop out, and hand edits get overwritten. If the folder can't be read, the toc is left as it is.
+
+It's turned on by `toc = "OP3R/daily/toc.md"` under `[targets.dn]` in `config.toml`; delete that line and restart to turn it off. The code is `sync_toc` in `bot.py`.
 
 ## how it runs
 
@@ -40,6 +50,7 @@ It never fails silently:
 
 - **Write fails** (permissions, disk full): ⚠️ reply with the reason. The entry is queued in `~/.felsig/pending.jsonl` and written on the next message or restart. If even the queue can't be written, the reply says **NOT saved**.
 - **Transcription fails** or anything unexpected breaks: ⚠️ reply saying it wasn't saved.
+- **Toc update fails:** the note is still saved; the ✓ reply adds that the toc couldn't be updated. It retries every 10 min.
 - **Mac asleep/off:** the bot can't reply, so no ✓ means it's offline. Set `HEARTBEAT_URL` and [healthchecks.io](https://healthchecks.io) (free) alerts you when the bot has been quiet too long (see setup).
 
 ## setup
