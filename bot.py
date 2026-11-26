@@ -67,6 +67,7 @@ TWEET_URL = re.compile(
     re.IGNORECASE,
 )
 NON_SPEECH = re.compile(r"\[[A-Z_ ]+\]")  # whisper.cpp markers like [BLANK_AUDIO]
+DATED_NOTE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?\.md")  # what a toc links: 2026-11-26.md, or a month like 2023-11.md
 
 
 # --- writing to the vault ---------------------------------------------------
@@ -100,8 +101,8 @@ def append(path: Path, entry: str):
 
 
 def sync_toc(key: str) -> bool:
-    """Rewrite target `key`'s toc note to link every other note in its folder, in name (= date)
-    order, so it sits at the center of the graph view. Rebuilt from the folder each time, so notes
+    """Rewrite target `key`'s toc note to link every dated note in its folder, oldest first,
+    so it sits at the center of the graph view. Other notes in the folder are left out. Rebuilt from the folder each time, so notes
     made in Obsidian get linked too and deleted ones drop out. Returns True if the toc changed."""
     toc = VAULT / TARGETS[key]["toc"]
     folder = toc.parent
@@ -111,7 +112,7 @@ def sync_toc(key: str) -> bool:
     # so a permissions problem can't wipe the toc
     notes = sorted(
         name[:-3] for name in os.listdir(folder)
-        if name.endswith(".md") and name != toc.name and not name.startswith(".") and (folder / name).is_file()
+        if DATED_NOTE.fullmatch(name) and (folder / name).is_file()
     )
     text = "".join(f"[[{n}]]\n" for n in notes)
     if toc.exists() and toc.read_text() == text:

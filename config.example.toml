@@ -5,7 +5,7 @@
 #          the time you *sent* the message, so late-night notes land on the right day
 #   entry  what gets appended; {date} = YYYY-MM-DD, {time} = HH:MM, {text} = your message
 #   label  shown in the bot's reply and command menu
-#   toc    optional: a note kept linking every note in its folder (rebuilt on each save
+#   toc    optional: a note kept linking every dated note in its folder (rebuilt on each save
 #          and every 10 min, so don't edit it by hand)
 
 vault = "~/Documents/vvv"
