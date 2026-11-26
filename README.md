@@ -16,6 +16,8 @@ in German: rocky
 
 Entries are dated by when you *sent* them (`- 14:32 text` in the daily note, `- [[2026-10-14]] text` elsewhere, linking back to the day). The bot replies ✓ with where it went.
 
+`OP3R/daily/toc.md` links every note in the daily folder, oldest first, so it's the hub that ties the daily notes together in the graph view. The bot rebuilds it from the folder after each daily-note save and every 10 min. Notes you create in Obsidian get linked too, and deleted ones drop out. It's regenerated, so hand edits get overwritten.
+
 For `/tweet`, paste the link from X's Share → Copy link. It's saved as `![](https://twitter.com/user/status/123)`, which Obsidian renders as the tweet itself (reading view and live preview, needs internet). Anything else in the message is kept as a note above it; several links in one message each get embedded.
 
 Voice notes are transcribed locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (large-v3-turbo, quantized, on the Mac's GPU): free, offline, ~4s per note (the very first one took ~30s while macOS cached the model). The reply includes the transcript so you can catch mishearings. Routing keys off the first word, so pause after it ("Idea. ..."), and a daily note that happens to start with "Ideas are..." or "To do this..." will go to that target instead.
@@ -77,7 +79,7 @@ label = "business ideas"
 aliases = ["business"]
 ```
 
-`tweet = true` makes a target require a tweet link and adds `{embed}` to `entry` (see `[targets.tweet]` in `config.example.toml`). Plain text and untagged voice notes go to `default` (the daily note). Voice language, model, and the 🎙 marker are under `[voice]`.
+`toc = "folder/toc.md"` keeps that note linking every note in its folder (see `[targets.dn]`). `tweet = true` makes a target require a tweet link and adds `{embed}` to `entry` (see `[targets.tweet]` in `config.example.toml`). Plain text and untagged voice notes go to `default` (the daily note). Voice language, model, and the 🎙 marker are under `[voice]`.
 
 ### the permissions thing
 

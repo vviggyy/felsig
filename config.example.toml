@@ -5,6 +5,8 @@
 #          the time you *sent* the message, so late-night notes land on the right day
 #   entry  what gets appended; {date} = YYYY-MM-DD, {time} = HH:MM, {text} = your message
 #   label  shown in the bot's reply and command menu
+#   toc    optional: a note kept linking every note in its folder (rebuilt on each save
+#          and every 10 min, so don't edit it by hand)
 
 vault = "~/Documents/vvv"
 default = "dn"  # where plain text and untagged voice notes go
@@ -14,6 +16,7 @@ path = "OP3R/daily/%Y-%m-%d.md"
 entry = "- {time} {text}"
 label = "daily note"
 aliases = ["daily"]
+toc = "OP3R/daily/toc.md"  # links every daily note: the hub in the graph view
 
 [targets.idea]
 path = "ideas/inbox.md"

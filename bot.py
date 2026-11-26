@@ -8,6 +8,7 @@ Long-polls Telegram and appends every message from you to a note in your vault:
   /tweet, !tweet <link>      -> tweet.md, embedded so Obsidian shows the tweet itself
   voice notes               -> transcribed locally with whisper.cpp, then routed the same way
                                 (start the recording with "idea", "learn" or "todo" to route it)
+A target with `toc` set also keeps a table-of-contents note linking every note in that folder.
 Targets live in config.toml (see config.example.toml).
 """
 import asyncio
@@ -98,6 +99,40 @@ def append(path: Path, entry: str):
         f.write((("\n" if needs_newline else "") + entry + "\n").encode())
 
 
+def sync_toc(key: str) -> bool:
+    """Rewrite target `key`'s toc note to link every other note in its folder, in name (= date)
+    order, so it sits at the center of the graph view. Rebuilt from the folder each time, so notes
+    made in Obsidian get linked too and deleted ones drop out. Returns True if the toc changed."""
+    toc = VAULT / TARGETS[key]["toc"]
+    folder = toc.parent
+    if not folder.is_dir():  # no notes yet
+        return False
+    # os.listdir raises on a folder it can't read (where Path.glob would return nothing),
+    # so a permissions problem can't wipe the toc
+    notes = sorted(
+        name[:-3] for name in os.listdir(folder)
+        if name.endswith(".md") and name != toc.name and not name.startswith(".") and (folder / name).is_file()
+    )
+    text = "".join(f"[[{n}]]\n" for n in notes)
+    if toc.exists() and toc.read_text() == text:
+        return False
+    tmp = toc.with_name(f".{toc.name}.tmp")  # swap in whole, so Obsidian never reads a half-written toc
+    tmp.write_text(text)
+    tmp.replace(toc)
+    log.info("toc %s now links %d notes", toc.relative_to(VAULT), len(notes))
+    return True
+
+
+async def sync_tocs(context: ContextTypes.DEFAULT_TYPE):
+    """Periodic job: picks up notes created in Obsidian rather than through the bot."""
+    for key, target in TARGETS.items():
+        if "toc" in target:
+            try:
+                sync_toc(key)
+            except OSError:
+                log.exception("couldn't update toc %s", target["toc"])
+
+
 def queue(path: Path, entry: str):
     STATE_DIR.mkdir(exist_ok=True)
     with PENDING.open("a") as f:
@@ -150,7 +185,14 @@ async def store(msg: Message, key: str, text: str) -> str:
             return f"⚠️ {problem}\nNOT saved. Resend it once that's fixed."
         return f"⚠️ {problem}\nQueued; it gets written automatically after that (on your next message or a restart)."
     log.info("saved to %s", path.relative_to(VAULT))
-    return f"✓ {TARGETS[key].get('label', key)}"
+    reply = f"✓ {TARGETS[key].get('label', key)}"
+    if toc := TARGETS[key].get("toc"):
+        try:
+            sync_toc(key)
+        except OSError as e:  # the note itself is saved; the toc is rebuilt on the next sync
+            log.exception("couldn't update toc %s", toc)
+            reply += f"\n(couldn't update {toc}: {e.strerror}; it retries every 10 min)"
+    return reply
 
 
 # --- voice ------------------------------------------------------------------
@@ -299,6 +341,11 @@ def main():
     app.add_handler(MessageHandler(filters.TEXT, on_text))
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO | filters.VIDEO_NOTE, on_voice))
     app.add_error_handler(on_error)
+    if any("toc" in t for t in TARGETS.values()):
+        app.job_queue.run_repeating(
+            sync_tocs, interval=600, first=1,
+            job_kwargs={"misfire_grace_time": None, "coalesce": True},
+        )
     if url := os.getenv("HEARTBEAT_URL"):
         # no misfire limit: after the Mac wakes, ping right away instead of waiting for the next slot
         app.job_queue.run_repeating(
